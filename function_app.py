@@ -63,3 +63,58 @@ def ca_emulada(req: func.HttpRequest) -> func.HttpResponse:
     except Exception as e:
         logging.error(f"Error: {str(e)}")
         return func.HttpResponse(f"Error técnico: {str(e)}", status_code=500)
+
+
+@app.route(route="validar_firma_externa", methods=["POST"])
+def validar_firma_externa(req: func.HttpRequest) -> func.HttpResponse:
+    logging.info('Iniciando validación forense de contenedor PKCS#12...')
+
+    try:
+        req_body = req.get_json()
+        p12_base64 = req_body.get('p12Base64')
+        password = req_body.get('password').encode()
+        cedula_esperada = req_body.get('cedula')
+
+        if not all([p12_base64, password, cedula_esperada]):
+            return func.HttpResponse("Faltan datos de validación", status_code=400)
+
+        # 1. Decodificar el archivo que envió el usuario en el registro
+        p12_binary = base64.b64decode(p12_base64)
+
+        # 2. Intentar cargar el certificado (Esto valida que la contraseña sea correcta)
+        # Si la contraseña está mal, saltará al 'except'
+        private_key, certificate, additional_certs = pkcs12.load_key_and_certificates(
+            p12_binary, 
+            password
+        )
+
+        # 3. EXTRAER LA CÉDULA (SerialNumber) DEL CERTIFICADO
+        # Buscamos en los atributos del certificado el campo de identidad legal
+        subject = certificate.subject
+        cedula_encontrada = None
+        
+        for attribute in subject:
+            # Buscamos el OID de SerialNumber (común en certificados de Ecuador)
+            if attribute.oid._name == 'serialNumber':
+                cedula_encontrada = attribute.value
+                break
+        
+        # Si no lo encontramos en SerialNumber, lo buscamos en el CommonName (CN)
+        if not cedula_encontrada:
+            for attribute in subject:
+                if attribute.oid._name == 'commonName':
+                    # A veces las CAs ponen la cédula al final del nombre
+                    logging.info(f"Cédula no en OID, buscando en CN: {attribute.value}")
+
+        # 4. COMPARACIÓN LÓGICA
+        logging.info(f"Comparando Cédula Formulario: {cedula_esperada} vs Certificado: {cedula_encontrada}")
+
+        if cedula_encontrada == cedula_esperada:
+            return func.HttpResponse("1", status_code=200) # ÉXITO: La firma es suya
+        else:
+            return func.HttpResponse("0", status_code=200) # FALLO: Firma de otra persona
+
+    except Exception as e:
+        logging.error(f"Fallo en validación: {str(e)}")
+        # Si el archivo está corrupto o la clave está mal, devolvemos 0
+        return func.HttpResponse("0", status_code=200)
