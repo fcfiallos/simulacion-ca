@@ -1,6 +1,6 @@
 import azure.functions as func
 import json
-import base64  # <--- ESTA ES LA LÍNEA QUE FALTABA
+import base64  
 import logging
 import datetime
 from cryptography.hazmat.primitives import hashes, serialization
@@ -64,30 +64,30 @@ def validar_firma_externa(req: func.HttpRequest) -> func.HttpResponse:
         password = req_body.get('password').encode()
         cedula_esperada = str(req_body.get('cedula')).strip()
 
-        # 1. Decodificar (Aquí ya no dará error porque añadimos 'import base64')
+        # 1. Decodificar
         p12_binary = base64.b64decode(p12_base64)
 
         # 2. Cargar certificado
         private_key, certificate, additional_certs = pkcs12.load_key_and_certificates(p12_binary, password)
 
-        # 3. EXTRAER CÉDULA USANDO EL OID ESTÁNDAR (2.5.4.5)
+        # 3. EXTRAER CÉDULA USANDO EL OID ESTÁNDAR
         cedula_encontrada = None
         for attribute in certificate.subject:
             if attribute.oid.dotted_string == '2.5.4.5' or attribute.oid._name == 'serialNumber':
                 cedula_encontrada = str(attribute.value).strip()
                 break
 
-        logging.info(f"COMPARACIÓN -> Esperada: '{cedula_esperada}' | Encontrada: '{cedula_encontrada}'")
+        logging.info(f"COMPARACION -> Esperada: '{cedula_esperada}' | Encontrada: '{cedula_encontrada}'")
 
         if cedula_encontrada == cedula_esperada:
-            logging.info("✅ COINCIDENCIA EXITOSA")
+            logging.info("COINCIDENCIA EXITOSA")
             return func.HttpResponse("1", status_code=200)
         else:
-            logging.warning("❌ DISCREPANCIA")
+            logging.warning("DISCREPANCIA")
             return func.HttpResponse("0", status_code=200)
 
     except Exception as e:
-        logging.error(f"Fallo en validación: {str(e)}")
+        logging.error(f"Fallo en validacipn: {str(e)}")
         return func.HttpResponse("0", status_code=200)
 
 
@@ -99,7 +99,6 @@ def firmar_obra(req: func.HttpRequest) -> func.HttpResponse:
         req_body = req.get_json()
         p12_base64 = req_body.get('p12Base64')
         password = req_body.get('password').encode()
-        # El hash_obra es lo que Edlith genera al analizar la imagen
         hash_obra = req_body.get('hashObra') 
 
         if not all([p12_base64, password, hash_obra]):
@@ -109,7 +108,6 @@ def firmar_obra(req: func.HttpRequest) -> func.HttpResponse:
         p12_binary = base64.b64decode(p12_base64)
 
         # 2. Cargar la LLAVE PRIVADA del autor
-        # Esto falla si la contraseña enviada desde el frontend es incorrecta
         private_key, certificate, additional_certs = pkcs12.load_key_and_certificates(
             p12_binary, 
             password
@@ -121,11 +119,11 @@ def firmar_obra(req: func.HttpRequest) -> func.HttpResponse:
         
         signature = private_key.sign(
             hash_obra.encode(),
-            padding.PKCS1v15(), # Estándar de compatibilidad
-            hashes.SHA512()    # Requerimiento institucional
+            padding.PKCS1v15(), # Estandar de compatibilidad
+            hashes.SHA512()    # Seguridad alta
         )
 
-        # 4. RESPUESTA: Devolvemos la firma digital en Base64
+        # 4. RESPUESTA: Devolvemos la firma digital 
         return func.HttpResponse(
             json.dumps({
                 "status": "signed",
@@ -139,6 +137,6 @@ def firmar_obra(req: func.HttpRequest) -> func.HttpResponse:
     except Exception as e:
         logging.error(f"Error en el acto de firma: {str(e)}")
         return func.HttpResponse(
-            json.dumps({"error": "Contraseña de firma incorrecta o archivo dañado"}),
+            json.dumps({"error": "Contrasenia de firma incorrecta o archivo daniado"}),
             status_code=401
         )
